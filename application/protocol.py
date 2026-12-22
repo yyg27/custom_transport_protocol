@@ -7,7 +7,7 @@ from application.messages import (
     create_msg_message, create_ack_message,
     create_error_message, create_bye_message
 )
-from application.encryption import AESEncryption, SimpleXOR
+from application.encryption import AESEncryption, SimpleXOR, X25519PrivateKey, public_key_b64, derive_aes_key
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -36,21 +36,16 @@ class ApplicationProtocol:
         self.state = ConnectionState.IDLE
         self.mode = Mode.DEFAULT
         self.encryption = None
+        self.private_key = None
+        self.pending_key = None
         self.xor = None  # Optional XOR layer
         
     def set_mode(self, mode: Mode):
         self.mode = mode
         logger.info(f"[APP] Mode set to: {mode.value}")
-        
-        if mode in [Mode.SECURE, Mode.SECURE_OBFS]:
-            self.encryption = AESEncryption()
-            logger.info(f"[APP] Encryption key: {self.encryption.get_key_b64()}")
-        else:
-            self.encryption = None
     
-    def set_encryption_key(self, key_b64: str):
-        self.encryption = AESEncryption.from_key_b64(key_b64)
-        logger.info(f"[APP] Encryption key loaded")
+    def is_secure(self):
+        return self.mode in [Mode.SECURE, Mode.SECURE_OBFS]
     
     def enable_xor(self, key: bytes = b"xorkey"):
         self.xor = SimpleXOR(key)
@@ -94,6 +89,9 @@ class ApplicationProtocol:
         
         self.state = ConnectionState.HELLO_SENT
         msg = create_hello_message(self.client_id)
+        if self.is_secure():
+            self.private_key = X25519PrivateKey.generate()
+            msg.payload['public_key'] = public_key_b64(self.private_key)
         logger.info(f"[APP] Sent HELLO")
         return msg
     
@@ -105,7 +103,30 @@ class ApplicationProtocol:
         logger.info(f"[APP] Received HELLO from {client_id}")
         
         self.state = ConnectionState.CONNECTED
-        return create_ack_message()
+        ack = create_ack_message()
+        if self.is_secure():
+            peer_key = msg.payload.get('public_key')
+            if not peer_key:
+                return create_error_message("NO_KEY", "Server is in secure mode, connect with a secure mode")
+            private_key = X25519PrivateKey.generate()
+            self.pending_key = derive_aes_key(private_key, peer_key)
+            ack.payload['public_key'] = public_key_b64(private_key)
+        return ack
+    
+    def start_encryption(self):
+        #server side: called after the HELLO reply went out unencrypted
+        if self.pending_key:
+            self.encryption = AESEncryption(self.pending_key)
+            self.pending_key = None
+    
+    def finish_key_exchange(self, ack: AppMessage):
+        #client side: called with the server's reply to HELLO
+        if not self.is_secure():
+            return
+        peer_key = ack.payload.get('public_key')
+        if not peer_key:
+            raise ValueError("Server sent no key, it is not running in a secure mode")
+        self.encryption = AESEncryption(derive_aes_key(self.private_key, peer_key))
     
     def send_mode_select(self, mode: Mode) -> AppMessage:
         self.set_mode(mode)
@@ -122,6 +143,8 @@ class ApplicationProtocol:
         mode_str = msg.payload.get('mode')
         try:
             mode = Mode(mode_str)
+            if mode != self.mode:
+                return create_error_message("INVALID_MODE", f"Server runs in {self.mode.value} mode")
             self.set_mode(mode)
             self.state = ConnectionState.READY
             logger.info(f"[APP] Mode negotiated: {mode.value}")
@@ -173,15 +196,22 @@ if __name__ == "__main__":
     
     #test 2: with encryption
     print("Test 2: Secure mode")
-    app_secure = ApplicationProtocol("secure_client")
-    app_secure.set_mode(Mode.SECURE)
+    client_app = ApplicationProtocol("secure_client")
+    client_app.set_mode(Mode.SECURE)
+    server_app = ApplicationProtocol("server")
+    server_app.set_mode(Mode.SECURE)
     
-    msg = app_secure.send_message("This is a secret!")
-    msg_data = app_secure.prepare_message(msg)
+    ack = server_app.handle_hello(client_app.send_hello())
+    server_app.start_encryption()
+    client_app.finish_key_exchange(ack)
+    client_app.state = ConnectionState.READY
+    
+    msg = client_app.send_message("This is a secret!")
+    msg_data = client_app.prepare_message(msg)
     print(f"Encrypted MSG: {msg_data.hex()[:60]}...")
     
-    msg_parsed = app_secure.parse_message(msg_data)
-    text = app_secure.handle_message(msg_parsed)
+    msg_parsed = server_app.parse_message(msg_data)
+    text = server_app.handle_message(msg_parsed)
     print(f"Decrypted text: {text}\n")
     
     #test 3: state machine

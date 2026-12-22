@@ -1,8 +1,22 @@
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
-from cryptography.hazmat.primitives import padding
+from cryptography.hazmat.primitives import hashes, padding, serialization
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 import os
 import base64
+
+
+#key exchange: each side sends its X25519 public key, both derive the same AES key
+def public_key_b64(private_key: X25519PrivateKey) -> str:
+    raw = private_key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    return base64.b64encode(raw).decode('utf-8')
+
+
+def derive_aes_key(private_key: X25519PrivateKey, peer_public_b64: str) -> bytes:
+    peer = X25519PublicKey.from_public_bytes(base64.b64decode(peer_public_b64))
+    shared = private_key.exchange(peer)
+    return HKDF(algorithm=hashes.SHA256(), length=16, salt=None, info=b'ctp aes-128 key').derive(shared)
 
 class AESEncryption:
     def __init__(self, key: bytes = None):
@@ -54,14 +68,6 @@ class AESEncryption:
         
         return plaintext
     
-    def get_key_b64(self) -> str:
-        return base64.b64encode(self.key).decode('utf-8')
-    
-    @staticmethod
-    def from_key_b64(key_b64: str):
-        key = base64.b64decode(key_b64.encode('utf-8'))
-        return AESEncryption(key)
-
 
 class SimpleXOR:
     
@@ -91,7 +97,6 @@ if __name__ == "__main__":
     #test1
     print("Test 1: AES-128-CBC")
     aes = AESEncryption()
-    print(f"Key (base64): {aes.get_key_b64()}")
     
     plaintext = b"Hello, this is a secret message!"
     print(f"Plaintext: {plaintext}")
@@ -104,13 +109,12 @@ if __name__ == "__main__":
     print(f"Match: {plaintext == decrypted}\n")
     
     #test2
-    print("Test 2: Key sharing")
-    key_str = aes.get_key_b64()
-    aes2 = AESEncryption.from_key_b64(key_str)
-    
-    encrypted2 = aes2.encrypt(b"Another message")
-    decrypted2 = aes.decrypt(encrypted2)
-    print(f"Cross-decrypt: {decrypted2}\n")
+    print("Test 2: Key exchange")
+    a, b = X25519PrivateKey.generate(), X25519PrivateKey.generate()
+    key_a = derive_aes_key(a, public_key_b64(b))
+    key_b = derive_aes_key(b, public_key_b64(a))
+    decrypted2 = AESEncryption(key_b).decrypt(AESEncryption(key_a).encrypt(b"Another message"))
+    print(f"Same key: {key_a == key_b}, cross-decrypt: {decrypted2}\n")
     
     #test3
     print("Test 3: XOR obfuscation")

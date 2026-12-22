@@ -32,4 +32,3 @@ DEFAULT_XOR_KEY = b'networkproject2024'
 
 #application
 CLIENT_ID_PREFIX = 'client_'
-SERVER_ID = 'server_main' 

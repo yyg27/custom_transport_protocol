@@ -28,6 +28,7 @@ class MessagingClient:
         self.sock = None
         self.tp = TransportProtocol(timeout=config.TIMEOUT, max_retries=config.MAX_RETRIES)
         self.app = ApplicationProtocol(client_id=f"client_{int(time.time())}")
+        self.app.set_mode(mode)
         self.connected = False
         
         #carrier layer
@@ -75,6 +76,7 @@ class MessagingClient:
             
             ack_payload, _ = result
             ack_msg = self.app.parse_message(ack_payload)
+            self.app.finish_key_exchange(ack_msg)
             logger.info("HELLO acknowledged")
             
             #send MODE_SELECT

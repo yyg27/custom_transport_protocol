@@ -27,8 +27,6 @@ class MessagingServer:
         self.mode = mode
         self.sock = None
         self.tp = TransportProtocol(timeout=config.TIMEOUT, max_retries=config.MAX_RETRIES)
-        self.app = ApplicationProtocol(client_id=config.SERVER_ID)
-        self.app.set_mode(mode)
         self.running = False
         self.clients = {}  #addr -> app_protocol
         
@@ -71,7 +69,7 @@ class MessagingServer:
             logger.info(f"Server started on {self.host}:{self.port}")
             logger.info(f"Mode: {self.mode.value.upper()}")
             if self.mode in [Mode.SECURE, Mode.SECURE_OBFS]:
-                logger.info(f"Encryption key: {self.app.encryption.get_key_b64()}")
+                logger.info("Encryption: AES-128, a new key per client (X25519 key exchange)")
             if self.use_https:
                 logger.info(f"Carrier: HTTPS (OBFS mode)")
             else:
@@ -116,11 +114,6 @@ class MessagingServer:
                 logger.info(f"New client: {addr}")
                 client_app = ApplicationProtocol(client_id=f"client_{addr[1]}")
                 client_app.set_mode(self.mode)
-                
-                #share encryption key if secure mode
-                if self.mode in [Mode.SECURE, Mode.SECURE_OBFS]:
-                    client_app.set_encryption_key(self.app.encryption.get_key_b64())
-                
                 self.clients[addr] = client_app
             
             client_app = self.clients[addr]
@@ -135,6 +128,7 @@ class MessagingServer:
                 #respond to HELLO
                 response = client_app.handle_hello(app_msg)
                 self.send_response(response, addr, client_app)
+                client_app.start_encryption()
                 
             elif app_msg.msg_type == MessageType.MODE_SELECT:
                 #handle mode selection
