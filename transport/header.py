@@ -8,11 +8,11 @@ FLAG_FIN = 0x08
 
 PROTOCOL_VERSION = 1
 
-#header format: !BBIHHI
+#header format: !BBIIHH (version, flags, seq, ack, payload length, checksum)
 #B = unsigned char (1 byte)
 #I = unsigned int (4 bytes)
 #H = unsigned short (2 bytes)
-HEADER_FORMAT = '!BBIHHI'
+HEADER_FORMAT = '!BBIIHH'
 HEADER_SIZE = struct.calcsize(HEADER_FORMAT)  #14 bytes
 
 
