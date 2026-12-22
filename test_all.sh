@@ -48,6 +48,11 @@ run_test "Import application" "python -c 'import application'"
 run_test "Import config" "python -c 'import config'"
 echo ""
 
+echo "4. End-to-End Tests"
+echo "-------------------"
+run_test "Unit and end-to-end tests" "python -m unittest discover -s tests -t ."
+echo ""
+
 echo "=========================================="
 echo "Test Results"
 echo "=========================================="
