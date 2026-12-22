@@ -18,16 +18,18 @@ class TransportProtocol:
     def __init__(self, timeout=2.0, max_retries=5):
         self.timeout = timeout
         self.max_retries = max_retries
-        self.seq_num = 0
-        self.expected_seq = 0
+        # one counter pair per peer, so every client starts its own stream at 0
+        self.seq_num = {}
+        self.expected_seq = {}
         
     def tp_send(self, sock: socket.socket, data: bytes, dest_addr: Tuple[str, int]) -> bool:
-        header = create_data_packet(self.seq_num, data)
+        seq = self.seq_num.get(dest_addr, 0)
+        header = create_data_packet(seq, data)
         header = add_checksum(header, data)
         
         packet = header.pack() + data
         
-        logger.info(f"[SEND] Seq={self.seq_num}, Size={len(data)} bytes")
+        logger.info(f"[SEND] Seq={seq}, Size={len(data)} bytes")
         
         for attempt in range(self.max_retries):
             try:
@@ -43,23 +45,23 @@ class TransportProtocol:
                         
                         ack_header = TransportHeader.unpack(ack_data)
                         
-                        if ack_header.has_flag(FLAG_ACK) and ack_header.ack_num == self.seq_num + 1:
-                            logger.info(f"[RECV] ACK for Seq={self.seq_num} ✓")
-                            self.seq_num += 1
+                        if addr == dest_addr and ack_header.has_flag(FLAG_ACK) and ack_header.ack_num == seq + 1:
+                            logger.info(f"[RECV] ACK for Seq={seq} ✓")
+                            self.seq_num[dest_addr] = seq + 1
                             return True
                         else:
-                            logger.debug(f"[RECV] Wrong ACK: expected {self.seq_num + 1}, got {ack_header.ack_num}")
+                            logger.debug(f"[RECV] Wrong ACK from {addr}: expected {seq + 1}, got {ack_header.ack_num}")
                     
                     except socket.timeout:
                         break
                 
-                logger.warning(f"[TIMEOUT] No ACK for Seq={self.seq_num}, retrying...")
+                logger.warning(f"[TIMEOUT] No ACK for Seq={seq}, retrying...")
             
             except Exception as e:
                 logger.error(f"[ERROR] Send failed: {e}")
                 return False
         
-        logger.error(f"[FAILED] Max retries exceeded for Seq={self.seq_num}")
+        logger.error(f"[FAILED] Max retries exceeded for Seq={seq}")
         return False
     
     def tp_recv(self, sock: socket.socket, buffer_size=4096) -> Optional[Tuple[bytes, Tuple[str, int]]]:
@@ -91,17 +93,18 @@ class TransportProtocol:
             
             logger.info(f"[RECV] Seq={header.seq_num}, Size={len(payload)} bytes")
             
-            if header.seq_num == self.expected_seq:
+            expected = self.expected_seq.get(addr, 0)
+            if header.seq_num == expected:
                 ack_header = create_ack_packet(ack_num=header.seq_num + 1)
                 ack_packet = ack_header.pack()
                 
                 sock.sendto(ack_packet, addr)
                 logger.info(f"[SEND] ACK for Seq={header.seq_num}")
                 
-                self.expected_seq += 1
+                self.expected_seq[addr] = expected + 1
                 return payload, addr
             
-            elif header.seq_num < self.expected_seq:
+            elif header.seq_num < expected:
                 logger.warning(f"[RECV] Duplicate Seq={header.seq_num}, re-ACKing")
                 ack_header = create_ack_packet(ack_num=header.seq_num + 1)
                 ack_packet = ack_header.pack()
@@ -109,7 +112,7 @@ class TransportProtocol:
                 return None
             
             else:
-                logger.warning(f"[RECV] Out of order: expected {self.expected_seq}, got {header.seq_num}")
+                logger.warning(f"[RECV] Out of order: expected {expected}, got {header.seq_num}")
                 return None
         
         except socket.timeout:
@@ -118,9 +121,9 @@ class TransportProtocol:
             logger.error(f"[ERROR] Receive failed: {e}")
             return None
     
-    def reset(self):
-        self.seq_num = 0
-        self.expected_seq = 0
+    def forget(self, addr):
+        self.seq_num.pop(addr, None)
+        self.expected_seq.pop(addr, None)
 
 
 #test code

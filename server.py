@@ -152,8 +152,8 @@ class MessagingServer:
                 
             elif app_msg.msg_type == MessageType.BYE:
                 logger.info(f"[{addr}] Client disconnected")
-                if addr in self.clients:
-                    del self.clients[addr]
+                self.clients.pop(addr, None)
+                self.tp.forget(addr)
             
         except Exception as e:
             logger.error(f"Error handling message from {addr}: {e}")
