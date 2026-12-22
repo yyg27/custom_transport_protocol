@@ -216,6 +216,7 @@ if __name__ == "__main__":
     
     #test 3: state machine
     print("Test 3: State machine")
+    app = ApplicationProtocol("state_client")
     print(f"Initial state: {app.state}")
     app.send_hello()
     print(f"After HELLO: {app.state}")
