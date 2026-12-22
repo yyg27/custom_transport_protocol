@@ -7,7 +7,7 @@ This project implements a complete networking stack from scratch, featuring:
 
 -   **Custom Transport Layer Protocol**: A reliable data transfer protocol with custom header format, stop-and-wait ARQ mechanism, sequence numbers, acknowledgments, and Internet Checksum (RFC 1071) for error detection.
 -   **Custom Application Layer Protocol**: A messaging protocol with multiple message types (HELLO, MSG, MODE_SELECT, etc.), state machine for connection management, and support for four different communication modes.
--   **Security Features**: AES-128 encryption in CBC mode for secure communications, with automatic key exchange between client and server.
+-   **Security Features**: AES-128 encryption in CBC mode for secure communications, with an X25519 key exchange inside HELLO, so every client gets its own key. The exchange is not authenticated, so it does not stop a man-in-the-middle.
 -   **OBFS (Obfuscation) Support**: HTTPS-based carrier layer that tunnels custom protocol packets through HTTP/HTTPS requests, making network traffic appear as regular web traffic.
 -   **Four Communication Modes**:
     1.  **Default Mode**: Direct UDP transport, no encryption
@@ -55,7 +55,7 @@ custom_transport_protocol/
 
 │ ├── __init__.py
 
-│ ├── direct.py # Direct UDP/TCP
+│ ├── direct.py # Direct UDP
 
 │ └── https_carrier.py # HTTPS carrier (OBFS modes)
 
@@ -68,6 +68,10 @@ custom_transport_protocol/
 ├── config.py # Configuration
 
 ├── requirements.txt # Python dependencies
+
+├── tests/ # End-to-end and transport tests
+
+├── test_all.sh # Runs the module self-tests and tests/
 
 └── README.md # This file
 
@@ -229,7 +233,7 @@ python  client.py  --host  127.0.0.1  --port  5000  --mode  secure
 
   
 
-You'll see the encryption key in the server logs. Client and server automatically share the key.
+Client and server agree on a fresh AES key for this client through the X25519 key exchange in HELLO. The key is never printed or sent. Client and server must use the same mode, otherwise the client stops with "Server refused".
 
   
 
@@ -273,6 +277,22 @@ Packets are now tunneled through HTTPS!
 
   
 
+Without `server.crt` and `server.key` the server makes a temporary self-signed certificate on each start. To use your own:
+
+  
+
+```bash
+
+openssl  req  -x509  -newkey  rsa:2048  -nodes  -keyout  server.key  -out  server.crt  -days  365  -subj  /CN=localhost
+
+```
+
+  
+
+The client accepts any certificate, and the server tells clients apart by IP address, so OBFS modes support one client per machine.
+
+  
+
 ----------
 
   
@@ -310,46 +330,6 @@ python  client.py  --host  127.0.0.1  --mode  secure_obfs
   
 
 Maximum security: Encrypted data over HTTPS!
-
-  
-
-----------
-
-  
-
-### Test 5: Testing Transport Layer Directly
-
-  
-
-You can test the transport protocol independently:
-
-  
-
-**Terminal 1:**
-
-  
-
-```bash
-
-python  -m  transport.protocol  server  5000
-
-  
-
-```
-
-  
-
-**Terminal 2:**
-
-  
-
-```bash
-
-python  -m  transport.protocol  client  127.0.0.1  5000
-
-  
-
-```
 
   
 
@@ -441,6 +421,22 @@ python  -m  carrier.https_carrier  client
 
   
 
+**Run all tests:**
+
+  
+
+```bash
+
+bash  test_all.sh
+
+```
+
+  
+
+`tests/` starts real servers on localhost ports 6801-6805 and needs no internet.
+
+  
+
 **Test header:**
 
   
@@ -517,7 +513,9 @@ Edit `config.py` to change:
 
 - Logging level
 
-- Encryption settings
+- Longest message (`MAX_PAYLOAD_SIZE`)
+
+- HTTPS certificate files
 
   
 
@@ -624,7 +622,9 @@ All messages are JSON-encoded:
 
 4. Receiver sends ACK only for correctly received packets
 
-5. Duplicate packets are discarded
+5. Duplicate packets are re-acknowledged and discarded
+
+6. The server keeps separate sequence numbers for each client
 
   
 
@@ -635,6 +635,8 @@ All messages are JSON-encoded:
 - Internet Checksum (RFC 1071) over header + payload
 
 - Corrupted packets are discarded
+
+- Packets shorter than the header's payload length (cut by the receive buffer) are discarded
 
 - Sender retransmits on timeout
 
@@ -709,6 +711,8 @@ pip  install  -r  requirements.txt
 - Make sure server is running first
 
 - Verify IP address and port
+
+- "Server refused" or "Server sent no key": start client and server with the same `--mode`
 
   
 
