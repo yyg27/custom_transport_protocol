@@ -9,7 +9,6 @@ from application.messages import (
 )
 from application.encryption import AESEncryption, SimpleXOR, X25519PrivateKey, public_key_b64, derive_aes_key
 
-logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
@@ -178,6 +177,7 @@ class ApplicationProtocol:
 
 #test code
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     print("### Application Protocol Test ###\n")
     
     #test 1: basic flow without encryption

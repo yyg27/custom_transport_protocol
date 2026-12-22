@@ -9,7 +9,6 @@ from transport.header import (
 )
 from transport.checksum import add_checksum, verify_packet
 
-logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
@@ -134,6 +133,7 @@ class TransportProtocol:
 #test code
 if __name__ == "__main__":
     import sys
+    logging.basicConfig(level=logging.INFO)
     
     if len(sys.argv) < 2:
         print("Usage:")
