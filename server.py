@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 
+import os
 import socket
 import sys
+import time
 import logging
 from threading import Thread
 
@@ -46,15 +48,12 @@ class MessagingServer:
                 cert_file = getattr(config, 'HTTPS_CERT_FILE', 'server.crt')
                 key_file = getattr(config, 'HTTPS_KEY_FILE', 'server.key')
                 
-                #check if cert files exist (probs do not exist)//todo
-                import os
-                if not os.path.exists(cert_file) or not os.path.exists(key_file):
-                    logger.warning("SSL certificate not found! Starting without HTTPS...")
-                    logger.info("Starting with HTTP (not HTTPS) for testing...")
-                    self.carrier.start_server(host=self.host, port=https_port)
+                if os.path.exists(cert_file) and os.path.exists(key_file):
+                    self.carrier.start_server(host=self.host, port=https_port, handler=self.handle_message,
+                                              certfile=cert_file, keyfile=key_file)
                 else:
-                    self.carrier.start_server(host=self.host, port=https_port, 
-                                            certfile=cert_file, keyfile=key_file)
+                    logger.warning(f"{cert_file}/{key_file} not found, using a temporary self-signed certificate")
+                    self.carrier.start_server(host=self.host, port=https_port, handler=self.handle_message)
                 
                 self.port = https_port
             else:
@@ -86,19 +85,19 @@ class MessagingServer:
     def listen(self):
         while self.running:
             try:
-                #receive transport packet (via carrier)
                 if self.use_https:
-                    result = self.carrier.recv(timeout=1.0)
-                    if result[0] is None:
-                        continue
-                    payload, addr = result
-                else:
-                    result = self.tp.tp_recv(self.sock, buffer_size=config.BUFFER_SIZE)
-                    if not result:
-                        continue
-                    payload, addr = result
+                    #the HTTPS carrier calls handle_message from its own thread
+                    time.sleep(1)
+                    continue
                 
-                self.handle_message(payload, addr)
+                result = self.tp.tp_recv(self.sock, buffer_size=config.BUFFER_SIZE)
+                if not result:
+                    continue
+                payload, addr = result
+                
+                reply = self.handle_message(payload, addr)
+                if reply and not self.tp.tp_send(self.sock, reply, addr):
+                    logger.error(f"[{addr}] Failed to send response")
                     
             except KeyboardInterrupt:
                 logger.info("\nShutting down server...")
@@ -108,6 +107,7 @@ class MessagingServer:
                 logger.error(f"Error in listen loop: {e}")
     
     def handle_message(self, payload: bytes, addr):
+        """Handle one client packet, return the reply bytes or None."""
         try:
             #get or create app protocol for this client
             if addr not in self.clients:
@@ -125,24 +125,18 @@ class MessagingServer:
             
             #handle different message types
             if app_msg.msg_type == MessageType.HELLO:
-                #respond to HELLO
-                response = client_app.handle_hello(app_msg)
-                self.send_response(response, addr, client_app)
+                #the HELLO reply carries the key exchange, so it goes out unencrypted
+                reply = client_app.prepare_message(client_app.handle_hello(app_msg))
                 client_app.start_encryption()
+                return reply
                 
             elif app_msg.msg_type == MessageType.MODE_SELECT:
-                #handle mode selection
-                response = client_app.handle_mode_select(app_msg)
-                self.send_response(response, addr, client_app)
+                return client_app.prepare_message(client_app.handle_mode_select(app_msg))
                 
             elif app_msg.msg_type == MessageType.MSG:
-                #handle chat message
                 text = client_app.handle_message(app_msg)
                 print(f"\n>>> [{addr}]: {text}")
-                
-                #send ACK
-                response = create_ack_message()
-                self.send_response(response, addr, client_app)
+                return client_app.prepare_message(create_ack_message())
                 
             elif app_msg.msg_type == MessageType.BYE:
                 logger.info(f"[{addr}] Client disconnected")
@@ -151,24 +145,7 @@ class MessagingServer:
             
         except Exception as e:
             logger.error(f"Error handling message from {addr}: {e}")
-    
-    def send_response(self, app_msg, addr, client_app):
-        try:
-            payload = client_app.prepare_message(app_msg)
-            
-            if self.use_https:
-                logger.debug(f"[{addr}] Response prepared (HTTPS mode)")
-                success = True
-            else:
-                success = self.tp.tp_send(self.sock, payload, addr)
-            
-            if success:
-                logger.debug(f"[{addr}] Sent: {app_msg.msg_type.value}")
-            else:
-                logger.error(f"[{addr}] Failed to send response")
-                
-        except Exception as e:
-            logger.error(f"Error sending response to {addr}: {e}")
+        return None
     
     def stop(self):
         self.running = False

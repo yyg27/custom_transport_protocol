@@ -39,8 +39,6 @@ class MessagingClient:
             #HTTPS mode
             https_port = getattr(config, 'HTTPS_PORT', 5443)
             server_url = f"https://{server_ip}:{https_port}/api/data"
-            import urllib3
-            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
             self.carrier = HTTPSCarrier(mode='client', server_url=server_url)
         else:
             #direct UDP mode

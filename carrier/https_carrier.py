@@ -7,10 +7,13 @@ from queue import Queue, Empty
 from typing import Optional, Tuple
 
 import requests
+import urllib3
 from flask import Flask, request, jsonify
 from werkzeug.serving import make_server
 
 logger = logging.getLogger(__name__)
+#the server uses a self-signed certificate, so the client skips the check (verify=False below)
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 
 class HTTPSCarrier:
@@ -77,20 +80,20 @@ class HTTPSCarrier:
         except Empty:
             return None, None
     
-    def start_server(self, host='0.0.0.0', port=5443, certfile=None, keyfile=None):
+    def start_server(self, host='0.0.0.0', port=5443, certfile=None, keyfile=None, handler=None):
+        #handler(packet, addr) returns the reply bytes or None; without one, packets go to recv()
         if self.mode != 'server':
             raise RuntimeError("start_server() only for server mode")
         
         self.app = Flask(__name__)
         self.app.logger.setLevel(logging.ERROR)  # Suppress Flask logs
         
-        self.client_queues = {}
-        
         #API endpoint
         @self.app.route('/api/data', methods=['POST'])
         def receive_data():
             try:
                 client_ip = request.remote_addr
+                #shortcut: one client per IP, the HTTP source port changes per request; send a client id to allow more
                 client_addr = (client_ip, 0)
                 
                 data = request.get_json()
@@ -103,12 +106,18 @@ class HTTPSCarrier:
                 
                 logger.debug(f"[HTTPSCarrier] Received {len(packet_data)} bytes from {client_ip}")
                 
-                self.recv_queue.put((packet_data, client_addr))
+                if handler:
+                    reply = handler(packet_data, client_addr)
+                else:
+                    self.recv_queue.put((packet_data, client_addr))
+                    reply = None
                 
                 response = {
                     'status': 'ok',
-                    'has_data': False
+                    'has_data': reply is not None
                 }
+                if reply is not None:
+                    response['data'] = base64.b64encode(reply).decode('utf-8')
                 
                 return jsonify(response), 200
                 
@@ -120,9 +129,8 @@ class HTTPSCarrier:
         def health():
             return jsonify({'status': 'ok'}), 200
         
-        ssl_context = None
-        if certfile and keyfile:
-            ssl_context = (certfile, keyfile)
+        #'adhoc' makes a throwaway self-signed certificate, so it is HTTPS even without cert files
+        ssl_context = (certfile, keyfile) if certfile and keyfile else 'adhoc'
         
         self.flask_server = make_server(host, port, self.app, ssl_context=ssl_context)
         
@@ -174,7 +182,7 @@ if __name__ == "__main__":
         
         print("\nClient: Sending data via HTTPS...")
         
-        carrier = HTTPSCarrier(mode='client', server_url='http://127.0.0.1:5443/api/data')
+        carrier = HTTPSCarrier(mode='client', server_url='https://127.0.0.1:5443/api/data')
         
         test_data = b"Hello via HTTPS!"
         success = carrier.send(test_data)
