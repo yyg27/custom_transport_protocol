@@ -44,9 +44,9 @@ class MessagingServer:
                 self.carrier = HTTPSCarrier(mode='server')
                 
                 #use HTTPS port
-                https_port = getattr(config, 'HTTPS_PORT', 5443)
-                cert_file = getattr(config, 'HTTPS_CERT_FILE', 'server.crt')
-                key_file = getattr(config, 'HTTPS_KEY_FILE', 'server.key')
+                https_port = config.HTTPS_PORT
+                cert_file = config.HTTPS_CERT_FILE
+                key_file = config.HTTPS_KEY_FILE
                 
                 if os.path.exists(cert_file) and os.path.exists(key_file):
                     self.carrier.start_server(host=self.host, port=https_port, handler=self.handle_message,
@@ -161,20 +161,13 @@ def main():
     parser = argparse.ArgumentParser(description='Messaging Server')
     parser.add_argument('--port', type=int, default=config.DEFAULT_SERVER_PORT,
                        help='Server port')
-    parser.add_argument('--mode', choices=['default', 'secure', 'obfs', 'secure_obfs'], 
+    parser.add_argument('--mode', choices=[m.value for m in Mode], 
                        default='default',
                        help='Communication mode')
     
     args = parser.parse_args()
     
-    #convert mode string to Mode enum
-    mode_map = {
-        'default': Mode.DEFAULT,
-        'secure': Mode.SECURE,
-        'obfs': Mode.OBFS,
-        'secure_obfs': Mode.SECURE_OBFS
-    }
-    mode = mode_map[args.mode]
+    mode = Mode(args.mode)
     
     server = MessagingServer(port=args.port, mode=mode)
     server.start()

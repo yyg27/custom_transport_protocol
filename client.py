@@ -37,7 +37,7 @@ class MessagingClient:
         
         if self.use_https:
             #HTTPS mode
-            https_port = getattr(config, 'HTTPS_PORT', 5443)
+            https_port = config.HTTPS_PORT
             server_url = f"https://{server_ip}:{https_port}/api/data"
             self.carrier = HTTPSCarrier(mode='client', server_url=server_url)
         else:
@@ -232,20 +232,13 @@ def main():
                        help='Server IP address')
     parser.add_argument('--port', type=int, default=config.DEFAULT_SERVER_PORT,
                        help='Server port')
-    parser.add_argument('--mode', choices=['default', 'secure', 'obfs', 'secure_obfs'],
+    parser.add_argument('--mode', choices=[m.value for m in Mode],
                        default='default',
                        help='Communication mode')
     
     args = parser.parse_args()
     
-    #convert mode string to Mode enum
-    mode_map = {
-        'default': Mode.DEFAULT,
-        'secure': Mode.SECURE,
-        'obfs': Mode.OBFS,
-        'secure_obfs': Mode.SECURE_OBFS
-    }
-    mode = mode_map[args.mode]
+    mode = Mode(args.mode)
     
     client = MessagingClient(args.host, args.port, mode)
     client.run()
