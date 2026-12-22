@@ -133,6 +133,9 @@ class MessagingClient:
         try:
             msg = self.app.send_message(text)
             msg_data = self.app.prepare_message(msg)
+            if len(msg_data) > config.MAX_PAYLOAD_SIZE:
+                logger.error(f"Message too long ({len(msg_data)} bytes, limit {config.MAX_PAYLOAD_SIZE})")
+                return False
             
             if self.use_https:
                 success = self.carrier.send(msg_data)

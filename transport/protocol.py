@@ -82,6 +82,11 @@ class TransportProtocol:
                 logger.warning(f"[RECV] Invalid header: {msg}")
                 return None
             
+            # recvfrom cuts datagrams bigger than buffer_size without an error
+            if len(payload) != header.payload_length:
+                logger.warning(f"[RECV] Payload is {len(payload)} bytes, header says {header.payload_length}, discarding")
+                return None
+            
             is_valid, msg = verify_packet(header_bytes, payload)
             if not is_valid:
                 logger.warning(f"[RECV] {msg}, discarding packet")
