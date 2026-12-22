@@ -8,7 +8,7 @@ from threading import Thread
 
 from transport import TransportProtocol
 from application import (
-    ApplicationProtocol, Mode, ConnectionState
+    ApplicationProtocol, Mode, ConnectionState, MessageType
 )
 from carrier import DirectCarrier, HTTPSCarrier
 import config
@@ -76,6 +76,8 @@ class MessagingClient:
             
             ack_payload, _ = result
             ack_msg = self.app.parse_message(ack_payload)
+            if not self.is_ack(ack_msg):
+                return False
             self.app.finish_key_exchange(ack_msg)
             logger.info("HELLO acknowledged")
             
@@ -105,6 +107,8 @@ class MessagingClient:
             
             ack_payload, _ = result
             ack_msg = self.app.parse_message(ack_payload)
+            if not self.is_ack(ack_msg):
+                return False
             logger.info(f"Mode {self.mode.value} negotiated")
             
             self.app.state = ConnectionState.READY
@@ -126,6 +130,12 @@ class MessagingClient:
         except Exception as e:
             logger.error(f"Connection failed: {e}")
             return False
+    
+    def is_ack(self, msg):
+        if msg.msg_type == MessageType.ERROR:
+            logger.error(f"Server refused: {msg.payload.get('description')}")
+            return False
+        return True
     
     def send_message(self, text: str):
         if not self.connected:
