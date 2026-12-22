@@ -7,7 +7,7 @@ from application.messages import (
     create_msg_message, create_ack_message,
     create_error_message, create_bye_message
 )
-from application.encryption import AESEncryption, SimpleXOR, X25519PrivateKey, public_key_b64, derive_aes_key
+from application.encryption import AESEncryption, X25519PrivateKey, public_key_b64, derive_aes_key
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,6 @@ class ApplicationProtocol:
         self.encryption = None
         self.private_key = None
         self.pending_key = None
-        self.xor = None  # Optional XOR layer
         
     def set_mode(self, mode: Mode):
         self.mode = mode
@@ -45,10 +44,6 @@ class ApplicationProtocol:
     
     def is_secure(self):
         return self.mode in [Mode.SECURE, Mode.SECURE_OBFS]
-    
-    def enable_xor(self, key: bytes = b"xorkey"):
-        self.xor = SimpleXOR(key)
-        logger.info(f"[APP] XOR layer enabled")
     
     def prepare_message(self, app_msg: AppMessage) -> bytes:
         #serialize
@@ -59,19 +54,9 @@ class ApplicationProtocol:
             logger.debug(f"[APP] Encrypting message ({len(data)} bytes)")
             data = self.encryption.encrypt(data)
         
-        #xor apply
-        if self.xor:
-            logger.debug(f"[APP] XOR obfuscation")
-            data = self.xor.encrypt(data)
-        
         return data
     
     def parse_message(self, data: bytes) -> AppMessage:
-        #remove XOR if applied
-        if self.xor:
-            logger.debug(f"[APP] XOR de-obfuscation")
-            data = self.xor.decrypt(data)
-        
         #decrypt if in secure mode
         if self.encryption and self.mode in [Mode.SECURE, Mode.SECURE_OBFS]:
             logger.debug(f"[APP] Decrypting message ({len(data)} bytes)")

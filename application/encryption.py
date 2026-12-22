@@ -69,27 +69,6 @@ class AESEncryption:
         return plaintext
     
 
-class SimpleXOR:
-    
-    def __init__(self, key: bytes = b'secretkey'):
-        self.key = key
-    
-    def xor(self, data: bytes) -> bytes:
-        result = bytearray()
-        key_len = len(self.key)
-        
-        for i, byte in enumerate(data):
-            result.append(byte ^ self.key[i % key_len])
-        
-        return bytes(result)
-    
-    def encrypt(self, data: bytes) -> bytes:
-        return self.xor(data)
-    
-    def decrypt(self, data: bytes) -> bytes:
-        return self.xor(data)
-
-
 #test code
 if __name__ == "__main__":
     print("### Encryption Tests ###\n")
@@ -114,18 +93,4 @@ if __name__ == "__main__":
     key_a = derive_aes_key(a, public_key_b64(b))
     key_b = derive_aes_key(b, public_key_b64(a))
     decrypted2 = AESEncryption(key_b).decrypt(AESEncryption(key_a).encrypt(b"Another message"))
-    print(f"Same key: {key_a == key_b}, cross-decrypt: {decrypted2}\n")
-    
-    #test3
-    print("Test 3: XOR obfuscation")
-    xor = SimpleXOR(b"mykey123")
-    
-    data = b"This is XOR test"
-    print(f"Original: {data}")
-    
-    xor_encrypted = xor.encrypt(data)
-    print(f"XOR encrypted: {xor_encrypted.hex()}")
-    
-    xor_decrypted = xor.decrypt(xor_encrypted)
-    print(f"XOR decrypted: {xor_decrypted}")
-    print(f"Match: {data == xor_decrypted}")
+    print(f"Same key: {key_a == key_b}, cross-decrypt: {decrypted2}")

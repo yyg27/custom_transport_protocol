@@ -9,7 +9,7 @@ from application.messages import (
     create_bye_message
 )
 
-from application.encryption import AESEncryption, SimpleXOR
+from application.encryption import AESEncryption
 
 from application.protocol import (
     ApplicationProtocol,
@@ -27,7 +27,6 @@ __all__ = [
     'create_error_message',
     'create_bye_message',
     'AESEncryption',
-    'SimpleXOR',
     'ApplicationProtocol',
     'ConnectionState',
     'Mode'
